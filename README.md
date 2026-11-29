@@ -1,7 +1,15 @@
-# Exam Monitor: Face-Monitoring Core (Team 2, Sprint 1)
+# Exam Monitor: Face-Monitoring & Identity Verification Core
 
-Webcam capture -> face detection -> debounced monitoring events, with latency/FPS/resource measurement.
-Detection only. No recognition, no identity, no frame storage.
+Webcam capture -> face detection & candidate identity verification -> debounced monitoring events, with latency/FPS/resource measurement and policy-driven evidence frame storage.
+
+## Features
+- **Face Detection**: Fast Haar Cascade or YuNet DNN detection with configurable downscaling.
+- **Identity Verification & Face Recognition**: Verifies candidate identity against enrolled student reference photos using SFace DNN or spatial histogram embeddings to detect impersonation (`IDENTITY_MISMATCH`).
+- **Policy-Driven Evidence Frame Storage**: Non-blocking asynchronous evidence persistence (`never`, `on_incident`, `periodic`, `all`) with face crops and MySQL audit logging.
+- **Integrity State Machine & Debounce**: Debounces raw per-frame observations into confirmed states.
+- **Session Association & Binding**: Strict validation of session IDs and thread-safe monitoring status.
+- **MySQL Real-Time Sync**: Real-time streaming of events, per-frame detections, and session summaries.
+- **Post-Session Analytics**: Automated data sufficiency audits, camera uptime/coverage ratios, and uncertainty metrics.
 
 ## Setup (Windows / macOS / Linux)
 ```
@@ -13,15 +21,18 @@ pip install -r requirements.txt
 ## Run
 | Goal | Command |
 |---|---|
-| Live webcam preview (q quits, m switches detector). **Session ID is required** | `python preview.py --session-id EXAM-2026-S0001` |
+| Live webcam preview. **Session ID is required** | `python preview.py --session-id EXAM-2026-S0001` |
+| Identity verification against student photo | `python preview.py --session-id EXAM-2026-S0001 --verify-identity --reference-image student.jpg` |
+| Evidence frame storage on incident violations | `python preview.py --session-id EXAM-2026-S0001 --store-frames on_incident --evidence-dir evidence` |
 | Fail fast if the camera is unusable | `python preview.py --session-id <id> --require-camera` |
 | Different camera (0 is often a virtual cam / IR cam) | `python preview.py --session-id <id> --source 1` |
 | Sample-image detection test (exit 1 on mismatch) | `python test_faces.py` |
 | Latency / FPS / CPU / RSS, webcam | `python benchmark.py --source 0 --frames 300 --json output/bench.json` |
 | Same, no webcam | `python benchmark.py --source sample_images/astronaut_1face.png` |
 | Preprocessing contact sheet | `python preprocessing_demo.py` |
-| DNN detector | `python download_model.py` then `python preview.py --detector yunet` |
-| Unit tests (event state machine) | `python -m pytest -q` |
+| Download detection & recognition models | `python download_model.py --all` |
+| Run DNN detector (YuNet) | `python preview.py --session-id <id> --detector yunet` |
+| Unit tests (all suites) | `python -m pytest -q` |
 
 Event log: `logs/events_<session>.jsonl` (metadata only).
 

@@ -72,5 +72,20 @@ CREATE TABLE IF NOT EXISTS session_summaries (
     FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- 6. Evidence Frames table (stored keyframes and incident snapshots)
+CREATE TABLE IF NOT EXISTS evidence_frames (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    session_id VARCHAR(64),
+    frame_id INT,
+    event_type VARCHAR(32),
+    file_path VARCHAR(255),
+    crop_path VARCHAR(255),
+    ts_utc DATETIME(6),
+    ts_mono DOUBLE,
+    details JSON,
+    FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+    INDEX idx_evidence_session (session_id)
+) ENGINE=InnoDB;
+
 -- Verify creation
 SHOW TABLES;

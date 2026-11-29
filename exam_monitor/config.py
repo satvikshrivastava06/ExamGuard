@@ -41,6 +41,20 @@ class Config:
     # --- Prolonged absence (absence.py) ---
     prolonged_absence_s: float = 10.0      # an absence is RECORDED only if it lasts at least this long
 
+    # --- Identity verification & Face recognition ---
+    enable_identity_verification: bool = False
+    identity_backend: str = "auto"         # auto | sface | spatial_hist | lbph
+    identity_threshold: float = 0.60
+    reference_image_path: str = ""
+    hold_identity_mismatch_s: float = 2.0
+
+    # --- Frame & Evidence Storage ---
+    frame_storage_policy: str = "never"    # never | on_incident | periodic | reference_only | all
+    frame_storage_dir: str = "evidence"
+    frame_periodic_interval_s: float = 60.0
+    frame_save_crops: bool = True
+    frame_jpeg_quality: int = 85
+
     # --- Camera diagnosis ---
     black_frame_luma: float = 3.0          # preflight: all frames below this mean grey level = black feed
     camera_diag_interval_s: float = 2.0    # how often the worker re-reads OS permission state while the camera is down

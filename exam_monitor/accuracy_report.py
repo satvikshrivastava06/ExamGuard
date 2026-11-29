@@ -42,6 +42,7 @@ UNCERTAIN_STATES = frozenset({
 MISCONDUCT_SIGNAL_STATES = frozenset({
     "FACE_ABSENT",
     "MULTIPLE_FACES",
+    "IDENTITY_MISMATCH",
 })
 
 
@@ -81,6 +82,7 @@ class AccuracyReport:
     face_present_s: float = 0.0
     face_absent_s: float = 0.0
     multiple_faces_s: float = 0.0
+    identity_mismatch_s: float = 0.0
     detection_unavailable_s: float = 0.0
     camera_available_s: float = 0.0
     camera_unavailable_s: float = 0.0
@@ -91,6 +93,7 @@ class AccuracyReport:
     n_face_present_events: int = 0
     n_face_absent_events: int = 0
     n_multiple_faces_events: int = 0
+    n_identity_mismatch_events: int = 0
     n_detection_failure: int = 0
     n_camera_unavailable: int = 0
     n_camera_permission_denied: int = 0
@@ -136,7 +139,7 @@ class AccuracyReport:
     @property
     def detection_coverage_s(self) -> float:
         """Total monitored time with active, decisive face detection."""
-        return self.face_present_s + self.face_absent_s + self.multiple_faces_s
+        return self.face_present_s + self.face_absent_s + self.multiple_faces_s + self.identity_mismatch_s
 
     @property
     def detection_coverage_ratio(self) -> float:
@@ -562,6 +565,9 @@ def compute_accuracy_from_events(session_id: str, events: list[dict[str, Any]]) 
         elif normalized_state == "MULTIPLE_FACES":
             report.multiple_faces_s += duration
             report.camera_available_s += duration
+        elif normalized_state == "IDENTITY_MISMATCH":
+            report.identity_mismatch_s += duration
+            report.camera_available_s += duration
         elif normalized_state == "DETECTION_UNAVAILABLE":
             report.detection_unavailable_s += duration
             report.camera_available_s += duration
@@ -632,6 +638,13 @@ def compute_accuracy_from_events(session_id: str, events: list[dict[str, Any]]) 
             state_entered_utc = ts_utc
             state_details = dict(details or {})
             report.n_multiple_faces_events += 1
+        elif etype == "IDENTITY_MISMATCH":
+            _close_interval(ts_mono, ts_utc)
+            current_state = "IDENTITY_MISMATCH"
+            state_entered_at = ts_mono
+            state_entered_utc = ts_utc
+            state_details = dict(details or {})
+            report.n_identity_mismatch_events += 1
         elif etype in ("DETECTION_UNAVAILABLE", "DETECTION_FAILURE"):
             _close_interval(ts_mono, ts_utc)
             current_state = "DETECTION_UNAVAILABLE"

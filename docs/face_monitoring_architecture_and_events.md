@@ -2,11 +2,10 @@
 Smart Exam Monitoring & Integrity Analytics Platform | Team 2 | Sprint 1 output
 
 ## 1. Scope
-**In:** webcam capture, face *detection*, debounced monitoring events, performance measurement.
-**Out (Sprint 1):** face recognition / identity verification, gaze or head-pose, audio, screen capture, cheating verdicts.
+**In:** webcam capture, face *detection*, candidate identity verification (face recognition), debounced monitoring events, policy-driven evidence frame storage, performance measurement.
+**Out:** gaze estimation / iris tracking, audio analysis, screen capture, automatic cheating verdicts.
 
-**Principle: events are signals for a human reviewer, never conclusions.** The system reports "no face detected for 3 s",
-not "student left".
+**Principle: events are signals for a human reviewer, never conclusions.** The system reports "no face detected for 3 s" or "identity mismatch for 2 s", not "student left" or "impersonation confirmed".
 
 ## 2. Architecture
 
@@ -38,19 +37,24 @@ Design decisions
 - **Frame skipping by index** (`process_every_n=2`). Last detections are reused for drawing; the state machine only sees analysed frames.
 - **Events are emitted on state entry, not per frame.** A raw observation must persist for a hold time first.
 - **Camera layer returns `(False, None)` instead of raising.** The loop turns it into `CAMERA_UNAVAILABLE`.
-- **No frames, crops or embeddings are ever persisted.** Only event metadata.
+- **Policy-driven frame and incident evidence storage.** Frames can be dropped immediately (privacy mode `never`), or keyframes saved upon integrity events (`on_incident`, `periodic`, `all`) asynchronously via `BufferedFrameStore`.
+- **Candidate identity verification.** Detected faces are compared against enrolled student reference embeddings to flag impersonation.
 
 ## 3. Event specification
 
-Monitoring state is exactly one of the five states below (or `None` before the first confirmed state).
+Monitoring state is exactly one of the states below (or `None` before the first confirmed state).
 
 | Event | Raw condition (per analysed frame) | Hold before event | Payload `details` | Meaning for reviewer |
 |---|---|---|---|---|
-| `FACE_PRESENT` | exactly 1 detection above threshold | 0.5 s | `n_faces, max_confidence, detector` | Normal. Also serves as the recovery event. |
+| `FACE_PRESENT` | exactly 1 detection above threshold matching enrolled student | 0.5 s | `n_faces, max_confidence, detector, identity_verified` | Normal. Candidate is present and verified. |
+| `IDENTITY_MISMATCH` | exactly 1 detection above threshold but face does not match student reference | 2.0 s | `n_faces, similarity, threshold, identity_backend` | Candidate: possible proxy test-taker or impersonator. |
 | `FACE_ABSENT` | 0 detections | 3.0 s | same | Candidate: left seat, looking away, occluded, **or detector miss**. |
 | `MULTIPLE_FACES` | 2+ detections | 1.5 s | same | Candidate: second person, photo/poster, reflection, **or duplicate box**. |
 | `DETECTION_FAILURE` | frame unusable (`too_dark_or_lens_covered`, `overexposed`) or detector exception | 1.0 s | `reason`, optional `error` | Monitoring is blind. Not evidence of anything. |
 | `CAMERA_UNAVAILABLE` | `read()` fails continuously | 2.0 s | `previous_state` | Device unplugged, claimed by another app, or permission revoked. |
+| `CAMERA_PERMISSION_DENIED` | camera read fails and OS reports access blocked | 0.5 s | `problem, permission, hint` | OS privacy permissions blocking camera feed. |
+| `PROLONGED_ABSENCE` | finished absence reaching duration threshold | immediate (point event) | `duration_s, threshold_s, end_reason` | Recorded long absence episode. |
+| `REFERENCE_ENROLLED` | student reference photo enrolled | immediate (point event) | `reference_count, backend` | Identity reference established. |
 | `SESSION_INTERRUPTED` | gap between observations > 2.0 s | immediate (point event) | `gap_s` | Monitor itself stalled (sleep, hang). The gap is excluded from debounce. |
 | `SESSION_STARTED` / `SESSION_ENDED` | lifecycle | immediate | `final_state` on end | Bookends a session. |
 

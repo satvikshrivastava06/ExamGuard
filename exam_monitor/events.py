@@ -22,6 +22,8 @@ class EventType(str, Enum):
     CAMERA_UNAVAILABLE = "CAMERA_UNAVAILABLE"
     CAMERA_PERMISSION_DENIED = "CAMERA_PERMISSION_DENIED"
     PROLONGED_ABSENCE = "PROLONGED_ABSENCE"           # point event: a finished absence that reached the threshold
+    IDENTITY_MISMATCH = "IDENTITY_MISMATCH"           # confirmed state: face present does not match enrolled student
+    REFERENCE_ENROLLED = "REFERENCE_ENROLLED"         # point event: reference identity registered
 
 
 # Mutually exclusive monitoring states. Everything else is a point-in-time event.
@@ -32,6 +34,7 @@ STATE_TYPES = (
     EventType.DETECTION_UNAVAILABLE,
     EventType.CAMERA_UNAVAILABLE,
     EventType.CAMERA_PERMISSION_DENIED,
+    EventType.IDENTITY_MISMATCH,
 )
 
 
@@ -113,6 +116,7 @@ class IntegrityStateMachine:
             EventType.DETECTION_UNAVAILABLE: cfg.hold_detection_failure_s,
             EventType.CAMERA_UNAVAILABLE: cfg.hold_camera_unavailable_s,
             EventType.CAMERA_PERMISSION_DENIED: cfg.hold_camera_permission_denied_s,
+            EventType.IDENTITY_MISMATCH: getattr(cfg, "hold_identity_mismatch_s", 2.0),
         }
 
     def _emit(self, etype: EventType, now: float, frame_id: Optional[int], details: dict) -> Event:

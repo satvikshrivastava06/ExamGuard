@@ -42,11 +42,30 @@ def main() -> int:
     ap.add_argument("--no-gui", action="store_true", help="no window (CI / headless)")
     ap.add_argument("--max-seconds", type=float, default=0, help="stop after N seconds (0 = until q)")
     ap.add_argument("--log-dir", default="logs")
+    ap.add_argument("--verify-identity", action="store_true",
+                    help="enable candidate identity verification against reference photo")
+    ap.add_argument("--reference-image", default="",
+                    help="path to reference photo of the candidate to verify identity")
+    ap.add_argument("--identity-threshold", type=float, default=0.60,
+                    help="similarity threshold for identity match (default: 0.60)")
+    ap.add_argument("--store-frames", choices=["never", "on_incident", "periodic", "all"], default="never",
+                    help="frame and incident evidence storage policy (default: never)")
+    ap.add_argument("--evidence-dir", default="evidence",
+                    help="directory to store evidence frames (default: evidence)")
     add_mysql_args(ap)
     args = ap.parse_args()
 
-    cfg = Config(process_every_n=max(1, args.every), process_width=args.process_width,
-                 sample_target_fps=max(0.0, args.sample_fps), prolonged_absence_s=max(0.0, args.absence_threshold))
+    cfg = Config(
+        process_every_n=max(1, args.every),
+        process_width=args.process_width,
+        sample_target_fps=max(0.0, args.sample_fps),
+        prolonged_absence_s=max(0.0, args.absence_threshold),
+        enable_identity_verification=args.verify_identity or bool(args.reference_image),
+        reference_image_path=args.reference_image,
+        identity_threshold=args.identity_threshold,
+        frame_storage_policy=args.store_frames,
+        frame_storage_dir=args.evidence_dir,
+    )
 
     mysql_ctx = start_mysql_sync(args)
     if mysql_ctx is not None:
@@ -105,14 +124,20 @@ def main() -> int:
             draw_detections(img, list(snap.detections), multi_face_alert=status.state == "MULTIPLE_FACES")
             max_conf = max((d.confidence for d in snap.detections), default=0.0)
             mysql_tag = "ON" if mysql_ctx is not None else "OFF"
-            draw_hud(img, [
+            hud_lines = [
                 f"session={sid} state={status.state or 'INIT'} faces={len(snap.detections)} conf={max_conf:.2f} mysql={mysql_tag}",
                 f"FPS {snap.fps:5.1f} | analyze p50 {snap.analyze_p50_ms:.1f} / p95 {snap.analyze_p95_ms:.1f} ms",
                 f"cpu={snap.proc_cpu_pct:.0f}% rss={snap.rss_mb:.0f}MB events={status.event_count} "
                 f"analysed {snap.frames_analysed}/{snap.frames_read}",
                 f"absence now {status.absence_ongoing_s:.0f}s | recorded prolonged absences "
                 f"{status.prolonged_absence_count} (>= {cfg.prolonged_absence_s:.0f}s)",
-            ])
+            ]
+            if cfg.enable_identity_verification:
+                id_status = "MISMATCH" if status.state == "IDENTITY_MISMATCH" else "VERIFIED" if len(snap.detections) == 1 else "CHECKING"
+                hud_lines.append(f"identity: {id_status} (th={cfg.identity_threshold:.2f} backend={cfg.identity_backend})")
+            if cfg.frame_storage_policy != "never":
+                hud_lines.append(f"evidence storage: {cfg.frame_storage_policy} -> {cfg.frame_storage_dir}/")
+            draw_hud(img, hud_lines)
             cv2.imshow("Exam monitor - preview", img)
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break

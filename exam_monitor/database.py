@@ -222,6 +222,20 @@ class DatabaseManager:
                 FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
             ) ENGINE=InnoDB;
             """,
+            """
+            CREATE TABLE IF NOT EXISTS evidence_frames (
+                id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                session_id VARCHAR(64),
+                frame_id INT,
+                event_type VARCHAR(32),
+                file_path VARCHAR(255),
+                crop_path VARCHAR(255),
+                ts_utc DATETIME(6),
+                ts_mono DOUBLE,
+                details JSON,
+                FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+            ) ENGINE=InnoDB;
+            """,
             "CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);"
         ]
 

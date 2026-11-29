@@ -62,19 +62,24 @@ The preview overlay in `overlay.py` is for display only; it is not part of the e
 - **Frame skipping:** `process_every_n=2` analyses every second frame. The most recent detections are reused for drawing, but the state machine receives only analysed frames.
 - **Debounced events:** Events are emitted when the confirmed state changes, not on every frame. A raw observation must persist for its configured hold time before a state change is confirmed.
 - **Graceful camera failures:** The camera layer returns `(False, None)` rather than raising an exception. The main loop converts this condition into `CAMERA_UNAVAILABLE`.
-- **Metadata-only persistence:** Frames, face crops, and embeddings are never persisted. Only event metadata is written.
+- **Candidate identity verification:** Live detected faces can be verified against enrolled student reference images via `IdentityVerifier` (using deep learning SFace or spatial histogram embeddings) to detect impersonation (`IDENTITY_MISMATCH`).
+- **Policy-driven evidence frame storage:** Supports non-blocking asynchronous evidence capture (`BufferedFrameStore`) with configurable policies (`on_incident`, `periodic`, `reference_only`, `all`, `never`).
 
 ## 3. Event specification
 
-The monitoring state is one of five states, or `None` before the first state has been confirmed.
+The monitoring state is one of the valid monitoring states, or `None` before the first state has been confirmed.
 
 | Event | Raw condition on an analysed frame | Hold time | `details` payload | Meaning for the reviewer |
 |---|---|---:|---|---|
-| `FACE_PRESENT` | Exactly one detection above the confidence threshold | 0.5 s | `n_faces`, `max_confidence`, `detector` | Normal state. Also serves as the recovery event. |
+| `FACE_PRESENT` | Exactly one detection above the confidence threshold matching enrolled student | 0.5 s | `n_faces`, `max_confidence`, `detector`, `identity_verified` | Normal state. Candidate is present and verified. |
+| `IDENTITY_MISMATCH` | Exactly one detection above threshold but face does not match student reference | 2.0 s | `n_faces`, `similarity`, `threshold`, `identity_backend` | Candidate signal: possible proxy test-taker or impersonator. |
 | `FACE_ABSENT` | No detections | 3.0 s | Same as above | A candidate signal: the student may have left the seat, looked away, or been occluded—or the detector may have missed the face. |
 | `MULTIPLE_FACES` | Two or more detections | 1.5 s | Same as above | A candidate signal: another person, a photo or poster, a reflection, or a duplicate bounding box. |
 | `DETECTION_FAILURE` | Unusable frame (`too_dark_or_lens_covered` or `overexposed`) or detector exception | 1.0 s | `reason` and optional `error` | Monitoring is temporarily blind. This is not evidence of misconduct. |
 | `CAMERA_UNAVAILABLE` | `read()` continues to fail | 2.0 s | `previous_state` | The device may be unplugged, in use by another application, or blocked by revoked permissions. |
+| `CAMERA_PERMISSION_DENIED` | Camera read fails and OS reports access blocked | 0.5 s | `problem`, `permission`, `hint` | Operating system privacy settings block camera feed. |
+| `PROLONGED_ABSENCE` | Finished absence reaching duration threshold | Immediate point event | `duration_s`, `threshold_s`, `end_reason` | Recorded prolonged absence episode. |
+| `REFERENCE_ENROLLED` | Candidate reference identity enrolled | Immediate point event | `reference_count`, `backend` | Initial student identity template registered. |
 | `SESSION_INTERRUPTED` | Gap between observations exceeds 2.0 s | Immediate point event | `gap_s` | The monitor itself stalled, for example because of sleep or a hang. The gap is excluded from debounce timing. |
 | `SESSION_STARTED` / `SESSION_ENDED` | Session lifecycle event | Immediate | `final_state` on session end | Marks the beginning and end of a session. |
 

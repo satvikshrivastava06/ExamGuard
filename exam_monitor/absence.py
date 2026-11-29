@@ -31,6 +31,7 @@ _REASON = {
     EventType.DETECTION_UNAVAILABLE: "detection_unavailable",
     EventType.CAMERA_UNAVAILABLE: "camera_unavailable",
     EventType.CAMERA_PERMISSION_DENIED: "camera_unavailable",
+    EventType.IDENTITY_MISMATCH: "identity_mismatch",
 }
 
 

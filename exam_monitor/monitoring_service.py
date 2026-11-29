@@ -42,8 +42,10 @@ from .camera_probe import (
 from .config import Config
 from .detector import Detection, FaceDetector, build_detector
 from .events import EventType
+from .frame_store import BufferedFrameStore, FrameStore, FrameStoragePolicy
 from .metrics import FpsMeter, LatencyTracker, ResourceMonitor
 from .pipeline import analyze_frame
+from .recognition import IdentityVerifier, build_face_recognizer
 from .sampler import FrameSampler
 from .session_binding import (
     MonitoringRegistry, MonitoringStatus, SessionBindingError, SessionMonitor,
@@ -93,11 +95,15 @@ class StopResult:
 class _Worker(threading.Thread):
     def __init__(self, monitor: SessionMonitor, cam: Camera, detector: FaceDetector,
                  cfg: Config, publish_frames: bool, source: Source,
-                 on_detections: Optional[Callable[[str, int, tuple[Detection, ...]], None]] = None):
+                 on_detections: Optional[Callable[[str, int, tuple[Detection, ...]], None]] = None,
+                 identity_verifier: Optional[IdentityVerifier] = None,
+                 frame_store: Optional[BufferedFrameStore] = None):
         super().__init__(name=f"monitor-{monitor.session_id}", daemon=True)
         self._monitor, self._cam, self._detector = monitor, cam, detector
         self._cfg, self._publish, self._source = cfg, publish_frames, source
         self._on_detections = on_detections
+        self._identity_verifier = identity_verifier
+        self._frame_store = frame_store
         self._os = OsCheck(PermissionState.UNKNOWN, None, "not checked yet")
         self._os_at = float("-inf")
         self._stop_evt = threading.Event()
@@ -156,6 +162,11 @@ class _Worker(threading.Thread):
                     close()
                 except Exception:
                     log.exception("detector close failed for %s", self._monitor.session_id)
+            if self._frame_store is not None:
+                try:
+                    self._frame_store.close(timeout=2.0)
+                except Exception:
+                    log.exception("frame store close failed for %s", self._monitor.session_id)
             with self._snap_lock:         # drop the last frame copy so it can be freed
                 self._snap = replace(self._snap, frame=None)
 
@@ -186,7 +197,7 @@ class _Worker(threading.Thread):
 
             if sampler.should_process(frame_id, now):
                 t0 = time.perf_counter()
-                obs, found, details = analyze_frame(frame, self._detector, cfg)
+                obs, found, details = analyze_frame(frame, self._detector, cfg, self._identity_verifier)
                 if (obs == EventType.DETECTION_UNAVAILABLE and cam.is_webcam
                         and details.get("reason") == "too_dark_or_lens_covered"):
                     etype, info = self._camera_problem(now, "dark_frames")
@@ -199,6 +210,20 @@ class _Worker(threading.Thread):
                         self._on_detections(self._monitor.session_id, frame_id, dets)
                     except Exception:
                         log.exception("on_detections callback failed for %s", self._monitor.session_id)
+                if self._frame_store is not None:
+                    try:
+                        box = found[0].box if found else None
+                        self._frame_store.enqueue_frame(
+                            session_id=self._monitor.session_id,
+                            frame_id=frame_id,
+                            frame_bgr=frame,
+                            event_type=obs.value if hasattr(obs, "value") else str(obs),
+                            ts_mono=now,
+                            box=box,
+                            details=details,
+                        )
+                    except Exception:
+                        log.exception("frame storage failed for %s frame %d", self._monitor.session_id, frame_id)
                 if not self._observe(obs, now, frame_id, details):
                     return
 
@@ -253,7 +278,9 @@ class MonitoringService:
 
     def start_monitoring(self, session_id: str, source: Source = 0, detector: str = "haar",
                          publish_frames: bool = False, require_camera: bool = False,
-                         on_detections: Optional[Callable[[str, int, tuple[Detection, ...]], None]] = None) -> MonitoringStatus:
+                         on_detections: Optional[Callable[[str, int, tuple[Detection, ...]], None]] = None,
+                         identity_verifier: Optional[IdentityVerifier] = None,
+                         frame_store: Optional[BufferedFrameStore] = None) -> MonitoringStatus:
         """Bind monitoring to `session_id` and start the worker. Raises:
         InvalidSessionId / UnknownSession / SessionAlreadyMonitored (from the registry),
         CameraCheckFailed (require_camera=True and the camera is unusable; nothing was bound),
@@ -273,13 +300,51 @@ class MonitoringService:
             if not check.ok:
                 raise CameraCheckFailed(check)
 
+        # Build identity verifier if requested and not provided
+        verifier = identity_verifier
+        if verifier is None and (
+            getattr(self._cfg, "enable_identity_verification", False)
+            or bool(getattr(self._cfg, "reference_image_path", ""))
+        ):
+            try:
+                recognizer = build_face_recognizer(getattr(self._cfg, "identity_backend", "auto"))
+                verifier = IdentityVerifier(
+                    recognizer=recognizer,
+                    default_threshold=getattr(self._cfg, "identity_threshold", 0.60),
+                )
+                ref_path = getattr(self._cfg, "reference_image_path", "")
+                if ref_path:
+                    verifier.enroll_reference_image(ref_path)
+            except Exception as exc:
+                log.warning("Could not initialize identity verifier: %s", exc)
+
+        # Build frame store if requested and not provided
+        fstore = frame_store
+        policy_str = getattr(self._cfg, "frame_storage_policy", "never").lower()
+        if fstore is None and policy_str != "never":
+            try:
+                base_dir = getattr(self._cfg, "frame_storage_dir", "evidence")
+                q = getattr(self._cfg, "frame_jpeg_quality", 85)
+                crops = getattr(self._cfg, "frame_save_crops", True)
+                periodic_s = getattr(self._cfg, "frame_periodic_interval_s", 60.0)
+                fs = FrameStore(base_dir=base_dir, jpeg_quality=q, save_crops=crops)
+                fstore = BufferedFrameStore(
+                    frame_store=fs,
+                    policy=FrameStoragePolicy(policy_str),
+                    periodic_interval_s=periodic_s,
+                )
+            except Exception as exc:
+                log.warning("Could not initialize frame store: %s", exc)
+
         # Held across bind -> insert so a concurrent stop() cannot slip between them.
         with self._lock:
             monitor = self._registry.bind(sid)                  # validator, duplicate check, SESSION_STARTED
             try:
                 cam = Camera(source, self._cfg, loop=True)      # never raises; a dead device shows up as events
                 worker = _Worker(monitor, cam, det, self._cfg, publish_frames, source,
-                                 on_detections=on_detections)
+                                 on_detections=on_detections,
+                                 identity_verifier=verifier,
+                                 frame_store=fstore)
                 self._workers[sid] = worker
                 worker.start()
             except Exception as exc:
