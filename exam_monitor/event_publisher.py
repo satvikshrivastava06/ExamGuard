@@ -142,10 +142,12 @@ class CompositePublisher:
             except ValueError:
                 pass
 
-    def subscribe(self, subscriber: Subscriber, name: str = "") -> EventPublisher:
-        """Convenience: wrap a raw callable or EventSink and register it. Returns the
-        created publisher so the caller can later remove() it."""
-        if callable(getattr(subscriber, "write", None)):
+    def subscribe(self, subscriber: Union[EventPublisher, Subscriber], name: str = "") -> EventPublisher:
+        """Convenience: wrap a raw callable or EventSink (or pass an EventPublisher) and register it.
+        Returns the registered publisher so the caller can later remove() it."""
+        if isinstance(subscriber, EventPublisher):
+            pub = subscriber
+        elif callable(getattr(subscriber, "write", None)):
             pub = SinkPublisher(subscriber, name or repr(subscriber))  # type: ignore[arg-type]
         else:
             pub = CallbackPublisher(subscriber, name or repr(subscriber))  # type: ignore[arg-type]

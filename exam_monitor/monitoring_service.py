@@ -43,6 +43,7 @@ from .config import Config
 from .detector import Detection, FaceDetector, build_detector
 from .events import EventType
 from .frame_store import BufferedFrameStore, FrameStore, FrameStoragePolicy
+from .health import HealthMonitor, HealthStatus
 from .metrics import FpsMeter, LatencyTracker, ResourceMonitor
 from .pipeline import analyze_frame
 from .recognition import IdentityVerifier, build_face_recognizer
@@ -83,6 +84,8 @@ class LiveSnapshot:
     frame: Optional[np.ndarray] = None      # only when publish_frames=True; flagged non-writeable
     frames_read: int = 0                    # frames captured so far
     frames_analysed: int = 0                # frames the sampler chose to run detection on
+    last_obs: Optional[str] = None          # raw per-frame observation (before debounce)
+    last_details: Optional[dict] = None     # details dict from analyze_frame
 
 
 @dataclass(frozen=True)
@@ -97,13 +100,15 @@ class _Worker(threading.Thread):
                  cfg: Config, publish_frames: bool, source: Source,
                  on_detections: Optional[Callable[[str, int, tuple[Detection, ...]], None]] = None,
                  identity_verifier: Optional[IdentityVerifier] = None,
-                 frame_store: Optional[BufferedFrameStore] = None):
+                 frame_store: Optional[BufferedFrameStore] = None,
+                 health_monitor: Optional[HealthMonitor] = None):
         super().__init__(name=f"monitor-{monitor.session_id}", daemon=True)
         self._monitor, self._cam, self._detector = monitor, cam, detector
         self._cfg, self._publish, self._source = cfg, publish_frames, source
         self._on_detections = on_detections
         self._identity_verifier = identity_verifier
         self._frame_store = frame_store
+        self._health = health_monitor
         self._os = OsCheck(PermissionState.UNKNOWN, None, "not checked yet")
         self._os_at = float("-inf")
         self._stop_evt = threading.Event()
@@ -178,6 +183,8 @@ class _Worker(threading.Thread):
         # threshold is judged against a sped-up or slowed-down clock. Stills use the configured rate.
         period = 0.0 if cam.is_webcam else 1.0 / (cam.file_fps or cfg.capture_fps)
         frame_id, dets = 0, ()
+        last_obs: Optional[str] = None
+        last_details: Optional[dict] = None
         sampler = FrameSampler.from_config(cfg)
 
         while not self._stop_evt.is_set():
@@ -187,10 +194,19 @@ class _Worker(threading.Thread):
 
             if not ok:
                 etype, info = self._camera_problem(now, "read_failed")
+                last_obs = etype.value
+                last_details = dict(info)
+                if self._health is not None:
+                    self._health.update_camera(
+                        HealthStatus.UNHEALTHY,
+                        info.get("detail", "Camera read failed"),
+                        problem=info.get("problem", "unavailable"),
+                    )
                 if not self._observe(etype, now, frame_id, info):
                     return
                 cam.maybe_reopen(now)
                 dets = ()
+                self._publish_snapshot(frame_id, dets, fps.fps, lat, resources, None, sampler, last_obs, last_details)
                 self._stop_evt.wait(0.03)              # wakes immediately on stop
                 frame_id += 1
                 continue
@@ -203,8 +219,33 @@ class _Worker(threading.Thread):
                     etype, info = self._camera_problem(now, "dark_frames")
                     if etype == EventType.CAMERA_PERMISSION_DENIED:    # blocked camera, not a dark room
                         obs, found, details = etype, [], info
-                lat.add("analyze_ms", (time.perf_counter() - t0) * 1e3)
+                elapsed_ms = (time.perf_counter() - t0) * 1e3
+                lat.add("analyze_ms", elapsed_ms)
                 dets = tuple(found)
+                last_obs = obs.value if hasattr(obs, "value") else str(obs)
+                last_details = dict(details)
+                if self._health is not None:
+                    self._health.update_camera(HealthStatus.HEALTHY, "Streaming", source=str(self._source))
+                    if obs == EventType.DETECTION_UNAVAILABLE:
+                        self._health.update_detector(
+                            HealthStatus.DEGRADED,
+                            details.get("reason", "detection_unavailable"),
+                            detector=self._detector.name,
+                            last_ms=round(elapsed_ms, 2),
+                        )
+                    else:
+                        d_status = (
+                            HealthStatus.DEGRADED
+                            if elapsed_ms > self._health._lat_degraded
+                            else HealthStatus.HEALTHY
+                        )
+                        self._health.update_detector(
+                            d_status,
+                            f"{self._detector.name} active",
+                            detector=self._detector.name,
+                            last_ms=round(elapsed_ms, 2),
+                            n_faces=len(dets),
+                        )
                 if self._on_detections is not None and dets:
                     try:
                         self._on_detections(self._monitor.session_id, frame_id, dets)
@@ -230,30 +271,47 @@ class _Worker(threading.Thread):
             fps.tick()
             if now - last_res >= 1.0:
                 resources, last_res = res.sample(), now
-            self._publish_snapshot(frame_id, dets, fps.fps, lat, resources, frame, sampler)
+                if self._health is not None:
+                    r_status = HealthStatus.HEALTHY
+                    if fps.fps > 0 and fps.fps < self._health._fps_unhealthy:
+                        r_status = HealthStatus.UNHEALTHY
+                    elif (fps.fps > 0 and fps.fps < self._health._fps_degraded) or resources["proc_cpu_pct"] > self._health._cpu_degraded:
+                        r_status = HealthStatus.DEGRADED
+                    self._health.update_resources(
+                        r_status,
+                        f"FPS {fps.fps:.1f}, CPU {resources['proc_cpu_pct']:.0f}%, RSS {resources['rss_mb']:.0f}MB",
+                        fps=round(fps.fps, 2),
+                        cpu_pct=round(resources["proc_cpu_pct"], 1),
+                        rss_mb=round(resources["rss_mb"], 1),
+                    )
+            self._publish_snapshot(frame_id, dets, fps.fps, lat, resources, frame, sampler, last_obs, last_details)
             frame_id += 1
 
             if period:
                 self._stop_evt.wait(max(0.0, period - (time.perf_counter() - t_loop)))
 
     def _publish_snapshot(self, frame_id, dets, fps, lat: LatencyTracker, resources, frame,
-                          sampler: FrameSampler) -> None:
+                          sampler: FrameSampler, last_obs: Optional[str] = None,
+                          last_details: Optional[dict] = None) -> None:
         stats = lat.stats("analyze_ms")
         shown = None
-        if self._publish:
+        if self._publish and frame is not None:
             shown = frame.copy()                      # own copy: the camera may reuse its buffer
             shown.flags.writeable = False             # readers must copy before drawing
         snap = LiveSnapshot(frame_id, dets, fps, stats["p50"], stats["p95"],
                             resources["proc_cpu_pct"], resources["rss_mb"], shown,
-                            frames_read=sampler.seen, frames_analysed=sampler.selected)
+                            frames_read=sampler.seen, frames_analysed=sampler.selected,
+                            last_obs=last_obs, last_details=last_details)
         with self._snap_lock:
             self._snap = snap
 
 
 class MonitoringService:
     def __init__(self, cfg: Config, registry: MonitoringRegistry,
-                 detector_factory: DetectorFactory = build_detector):
+                 detector_factory: DetectorFactory = build_detector,
+                 health_monitor: Optional[HealthMonitor] = None):
         self._cfg, self._registry, self._detector_factory = cfg, registry, detector_factory
+        self._health = health_monitor
         self._lock = threading.Lock()           # guards _workers; held only for short sections
         self._workers: dict[str, _Worker] = {}
         # Safety net: if the program exits without stop_all(), still end sessions and close logs.
@@ -344,11 +402,16 @@ class MonitoringService:
                 worker = _Worker(monitor, cam, det, self._cfg, publish_frames, source,
                                  on_detections=on_detections,
                                  identity_verifier=verifier,
-                                 frame_store=fstore)
+                                 frame_store=fstore,
+                                 health_monitor=self._health)
                 self._workers[sid] = worker
                 worker.start()
+                if self._health is not None:
+                    self._health.set_active_sessions(len(self._workers))
             except Exception as exc:
                 self._workers.pop(sid, None)
+                if self._health is not None:
+                    self._health.set_active_sessions(len(self._workers))
                 self._registry.release(sid)                     # do not leave a session bound with no worker
                 raise MonitoringStartError(f"cannot start worker for {sid!r}: {exc}") from exc
         return monitor.status()
@@ -360,6 +423,8 @@ class MonitoringService:
         sid = validate_session_id(session_id)
         with self._lock:
             worker = self._workers.pop(sid, None)
+            if self._health is not None:
+                self._health.set_active_sessions(len(self._workers))
         if worker is None:
             raise SessionNotMonitored(f"no live monitor for session {sid!r}")
 

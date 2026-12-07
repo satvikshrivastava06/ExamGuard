@@ -236,7 +236,7 @@ class DatabaseManager:
                 FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
             ) ENGINE=InnoDB;
             """,
-            "CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);"
+            "CREATE INDEX idx_events_session ON events(session_id);"
         ]
 
         conn = self.get_connection()

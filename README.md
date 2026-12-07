@@ -94,4 +94,23 @@ Docs: `docs/sprint3_explained.md`. `sample_images/robustness/` and `sample_video
 | Compare detection quality across conditions | `python compare_conditions.py --baseline control --markdown output/comparison.md` |
 | Compare multiple detectors across conditions | `python compare_conditions.py --detectors haar yunet` |
 
+## Web UI, Team 1 API Integration & Cloud Deployment
+| Feature | Description | Where |
+|---|---|---|
+| **Web Demo Console** | Live MJPEG stream, WebSocket telemetry, bounding boxes, confidence scores, identity enrollment, Events & Storage viewer, and structured Reports & Analytics. | `ui_server.py`, `ui/` |
+| **Browser Webcam Mode** | Remote visitors can stream their own browser webcam (`getUserMedia`) over `WS /ws/browser-ingest/{session_id}` when hosted in the cloud. | `ui_server.py`, `ui/app.js` |
+| **Team 1 Backend Sync** | Integrates with `examguard-backend-auth` (`GET /api/v1/users/me`, `GET /api/v1/sessions/{id}`, `POST /api/v1/sessions/{id}/events`, `POST /api/v1/sessions/{id}/analytics`). | `exam_monitor/backend_client.py` |
+| **Deployment** | Containerized stack with MySQL 8.4 + Render Blueprint for one-click HTTPS deployment. | `Dockerfile`, `docker-compose.yml`, `render.yaml`, `docs/DEPLOYMENT.md` |
+
+Run the web UI locally:
+```powershell
+python -m uvicorn ui_server:app --host 127.0.0.1 --port 8000
+# Open http://127.0.0.1:8000
+```
+
+Run the full containerized stack (MySQL + CV UI/API):
+```powershell
+docker compose up --build -d
+```
+
 

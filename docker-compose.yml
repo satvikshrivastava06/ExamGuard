@@ -1,0 +1,46 @@
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-exam_monitor}
+      MYSQL_USER: ${MYSQL_USER:-examguard}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-examguard_pass}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_pass}
+    ports:
+      - "3306:3306"
+    volumes:
+      - exam_mysql_data:/var/lib/mysql
+      - ./setup_database.sql:/docker-entrypoint-initdb.d/01_setup.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  examguard-cv:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      PORT: "8000"
+      BACKEND_BASE_URL: ${BACKEND_BASE_URL:-http://host.docker.internal:5000}
+      BACKEND_ACCESS_TOKEN: ${BACKEND_ACCESS_TOKEN:-}
+      BACKEND_SERVICE_KEY: ${BACKEND_SERVICE_KEY:-}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-exam_monitor}
+      MYSQL_USER: ${MYSQL_USER:-examguard}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-examguard_pass}
+    volumes:
+      - ./logs:/app/logs
+      - ./evidence:/app/evidence
+    depends_on:
+      mysql:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  exam_mysql_data:

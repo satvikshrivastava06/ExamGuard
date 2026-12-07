@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ExamGuard — Live CV Proctoring &amp; Integrity Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <circle cx="12" cy="11" r="3"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">ExamGuard</div>
+          <div class="brand-sub">CV Proctoring &amp; Integrity Console</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Workspace views">
+        <button class="nav-tab active" data-view="live" id="tab-live" role="tab" aria-selected="true">
+          <span class="dot-live" id="nav-live-dot"></span>
+          Live Monitor
+        </button>
+        <button class="nav-tab" data-view="events" id="tab-events" role="tab" aria-selected="false">
+          Events &amp; Storage
+          <span class="badge-count" id="nav-event-count">0</span>
+        </button>
+        <button class="nav-tab" data-view="reports" id="tab-reports" role="tab" aria-selected="false">
+          Reports &amp; Analytics
+        </button>
+        <button class="nav-tab" data-view="backend" id="tab-backend" role="tab" aria-selected="false">
+          Team 1 Backend
+          <span class="badge-count" id="nav-backend-badge">Off</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="health-pill" id="global-health-pill" title="Pipeline HealthMonitor status">
+          <span class="status-dot healthy" id="global-health-dot"></span>
+          <span id="global-health-text">System Ready</span>
+        </div>
+        <div class="ws-pill" id="ws-status-pill" title="WebSocket live sync status">
+          <span class="ws-dot" id="ws-dot"></span>
+          <span id="ws-text">Idle</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- ==================== VIEW 1: LIVE MONITOR ==================== -->
+      <section class="view active" id="view-live">
+        <!-- Control Bar -->
+        <div class="card control-bar">
+          <div class="control-group">
+            <label for="inp-session-id">Session ID</label>
+            <div class="input-with-btn">
+              <input type="text" id="inp-session-id" placeholder="DEMO-2026-001" />
+              <button class="btn btn-ghost btn-sm" id="btn-gen-sid" title="Generate new session ID">New</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label for="sel-source">Camera / Source</label>
+            <select id="sel-source"></select>
+          </div>
+
+          <div class="control-group">
+            <label for="sel-detector">Detector</label>
+            <select id="sel-detector"></select>
+          </div>
+
+          <div class="control-actions">
+            <button class="btn btn-secondary" id="btn-probe-camera">Probe Camera</button>
+            <button class="btn btn-primary" id="btn-start-stop">Start Monitoring</button>
+          </div>
+        </div>
+
+        <!-- Camera Probe / Error Banner -->
+        <div class="alert-banner hidden" id="live-alert-banner">
+          <div class="alert-content">
+            <strong id="live-alert-title">Camera Notice</strong>
+            <span id="live-alert-msg"></span>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-dismiss-alert">Dismiss</button>
+        </div>
+
+        <!-- Live Workspace Grid -->
+        <div class="live-grid">
+          <!-- Left Column: Video Stage + Live Boxes & Details -->
+          <div class="live-primary">
+            <div class="card video-card">
+              <div class="card-header">
+                <div class="card-title-row">
+                  <h2>Live Camera Feed</h2>
+                  <span class="pill-state neutral" id="live-state-badge">IDLE</span>
+                  <span class="pill-obs" id="live-obs-badge">raw: —</span>
+                </div>
+                <div class="telemetry-strip">
+                  <span class="mono" id="tel-fps">0.0 FPS</span>
+                  <span class="sep">·</span>
+                  <span class="mono" id="tel-latency">p50 — ms</span>
+                  <span class="sep">·</span>
+                  <span class="mono" id="tel-frames">0 / 0 analysed</span>
+                </div>
+              </div>
+
+              <div class="video-stage" id="video-stage">
+                <div class="video-placeholder" id="video-placeholder">
+                  <div class="placeholder-icon">
+                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                      <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+                    </svg>
+                  </div>
+                  <div class="placeholder-title">Camera Preview Standby</div>
+                  <div class="placeholder-sub">Select a webcam, sample video, or image above and click <strong>Start Monitoring</strong> to stream live detections.</div>
+                </div>
+                <img id="live-video-img" class="hidden" alt="Live exam monitoring stream" />
+              </div>
+
+              <div class="video-footer">
+                <div class="video-footer-left">
+                  <button class="btn btn-secondary btn-sm" id="btn-enroll-live" disabled>
+                    Enroll Live Face
+                  </button>
+                  <span class="hint-text" id="identity-live-pill">Identity verification: Off</span>
+                </div>
+                <div class="video-footer-right">
+                  <button class="btn btn-secondary btn-sm" id="btn-goto-events">
+                    View Stored Events →
+                  </button>
+                  <button class="btn btn-secondary btn-sm" id="btn-goto-reports">
+                    Structured Report →
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Detections: Boxes, Confidence Scores & Frame Details -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Live Detections, Bounding Boxes &amp; Confidence</h2>
+                  <p class="card-sub">Per-frame face bounding boxes, confidence scores, and identity match telemetry</p>
+                </div>
+                <span class="mono badge-soft" id="live-face-count">0 faces</span>
+              </div>
+
+              <div class="kpi-mini-row">
+                <div class="kpi-mini">
+                  <span class="kpi-label">Max Confidence</span>
+                  <span class="kpi-val mono" id="det-max-conf">—</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="kpi-label">Detector</span>
+                  <span class="kpi-val mono" id="det-name">—</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="kpi-label">Identity Match</span>
+                  <span class="kpi-val mono" id="det-identity">—</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="kpi-label">Frame ID</span>
+                  <span class="kpi-val mono" id="det-frame-id">—</span>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Face #</th>
+                      <th>Bounding Box (x, y, w, h)</th>
+                      <th>Confidence Score</th>
+                      <th>Details</th>
+                    </tr>
+                  </thead>
+                  <tbody id="live-boxes-tbody">
+                    <tr><td colspan="4" class="empty-cell">No active detections yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Settings, State Machine, Health & Mini Event Stream -->
+          <div class="live-sidebar">
+            <!-- Pipeline Settings -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Pipeline &amp; Policy Settings</h2>
+              </div>
+              <div class="settings-grid">
+                <div class="field">
+                  <label for="inp-sample-fps">Sample FPS</label>
+                  <input type="number" id="inp-sample-fps" value="5" min="0" max="30" step="1" />
+                </div>
+                <div class="field">
+                  <label for="inp-absence-th">Absence Threshold (s)</label>
+                  <input type="number" id="inp-absence-th" value="10" min="2" max="120" step="1" />
+                </div>
+                <div class="field">
+                  <label for="sel-storage-policy">Evidence Storage</label>
+                  <select id="sel-storage-policy"></select>
+                </div>
+                <div class="field">
+                  <label for="inp-id-threshold">Identity Threshold</label>
+                  <input type="number" id="inp-id-threshold" value="0.60" min="0.1" max="0.99" step="0.05" />
+                </div>
+              </div>
+
+              <div class="toggle-row">
+                <label class="switch-label">
+                  <input type="checkbox" id="chk-identity" />
+                  <span>Enable Identity Verification</span>
+                </label>
+              </div>
+
+              <div class="toggle-row">
+                <label class="switch-label">
+                  <input type="checkbox" id="chk-backend-sync" />
+                  <span>Sync Events to Team 1 Backend</span>
+                </label>
+                <div class="hint-text mono" id="live-backend-sync-stats">Not syncing</div>
+              </div>
+
+              <div class="identity-ref-box" id="identity-ref-box">
+                <label for="inp-ref-path">Reference Photo (optional)</label>
+                <div class="input-with-btn">
+                  <input type="text" id="inp-ref-path" placeholder="Upload or use Enroll Live Face" />
+                  <label class="btn btn-secondary btn-sm upload-btn">
+                    Upload
+                    <input type="file" id="file-ref-upload" accept="image/*" hidden />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Integrity State Machine & Absence -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Session State &amp; Absence</h2>
+              </div>
+              <div class="kv-list">
+                <div class="kv-row">
+                  <span>Confirmed State</span>
+                  <strong class="mono" id="st-confirmed">—</strong>
+                </div>
+                <div class="kv-row">
+                  <span>Last Event</span>
+                  <strong class="mono" id="st-last-event">—</strong>
+                </div>
+                <div class="kv-row">
+                  <span>Total Events</span>
+                  <strong class="mono" id="st-event-count">0</strong>
+                </div>
+                <div class="kv-row">
+                  <span>Ongoing Absence</span>
+                  <strong class="mono" id="st-absence-now">0.0 s</strong>
+                </div>
+                <div class="kv-row">
+                  <span>Prolonged Absences</span>
+                  <strong class="mono" id="st-prolonged">0 (0.0 s)</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- HealthMonitor Diagnostics -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Pipeline Health</h2>
+                <span class="health-badge healthy" id="card-health-badge">healthy</span>
+              </div>
+              <div class="health-checks" id="health-checks-list">
+                <div class="empty-cell">Waiting for pipeline telemetry...</div>
+              </div>
+            </div>
+
+            <!-- Live Event Feed (Mini) -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Live Event Stream</h2>
+                <button class="btn btn-ghost btn-sm" id="btn-mini-events-all">All Events →</button>
+              </div>
+              <div class="mini-events" id="mini-events-list">
+                <div class="empty-cell">Events emitted by EventBus appear here in real time.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: EVENTS & STORAGE ==================== -->
+      <section class="view" id="view-events">
+        <div class="card toolbar-card">
+          <div class="toolbar-left">
+            <div class="control-group">
+              <label for="sel-events-session">Session</label>
+              <select id="sel-events-session"></select>
+            </div>
+            <div class="control-group">
+              <label for="sel-events-filter">Filter Event Type</label>
+              <select id="sel-events-filter">
+                <option value="ALL">All Event Types</option>
+                <option value="FACE_PRESENT">FACE_PRESENT</option>
+                <option value="FACE_ABSENT">FACE_ABSENT</option>
+                <option value="MULTIPLE_FACES">MULTIPLE_FACES</option>
+                <option value="IDENTITY_MISMATCH">IDENTITY_MISMATCH</option>
+                <option value="PROLONGED_ABSENCE">PROLONGED_ABSENCE</option>
+                <option value="DETECTION_UNAVAILABLE">DETECTION_UNAVAILABLE</option>
+                <option value="CAMERA_UNAVAILABLE">CAMERA_UNAVAILABLE</option>
+                <option value="CAMERA_PERMISSION_DENIED">CAMERA_PERMISSION_DENIED</option>
+                <option value="SESSION_STARTED">SESSION_STARTED</option>
+                <option value="SESSION_ENDED">SESSION_ENDED</option>
+                <option value="SESSION_INTERRUPTED">SESSION_INTERRUPTED</option>
+                <option value="REFERENCE_ENROLLED">REFERENCE_ENROLLED</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="inp-events-search">Search</label>
+              <input type="text" id="inp-events-search" placeholder="Search session, detector, details..." />
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn btn-secondary" id="btn-refresh-events">Refresh</button>
+          </div>
+        </div>
+
+        <!-- Storage Location & Lifecycle Summary Banner -->
+        <div class="card storage-card">
+          <div class="storage-grid">
+            <div class="storage-item">
+              <span class="storage-label">JSONL Event Log Path</span>
+              <code class="storage-path" id="ev-log-path">—</code>
+            </div>
+            <div class="storage-item">
+              <span class="storage-label">Log Size &amp; Lifecycle</span>
+              <span class="mono" id="ev-log-meta">0 events · 0 B</span>
+            </div>
+            <div class="storage-item">
+              <span class="storage-label">Evidence Frames Directory</span>
+              <code class="storage-path" id="ev-evidence-dir">—</code>
+            </div>
+            <div class="storage-item">
+              <span class="storage-label">Saved Evidence &amp; Incidents</span>
+              <span class="mono" id="ev-evidence-count">0 files</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="events-split">
+          <!-- Structured Event Log Table -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Stored Monitoring Events</h2>
+                <p class="card-sub">Structured timeline of debounced state transitions &amp; lifecycle events persisted via EventBus → JsonlSink</p>
+              </div>
+              <span class="mono badge-soft" id="ev-shown-count">0 shown</span>
+            </div>
+            <div class="table-wrap tall-table">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Session ID</th>
+                    <th>Timestamp</th>
+                    <th>Event Type</th>
+                    <th>Frame / Phase</th>
+                    <th>Structured Details</th>
+                  </tr>
+                </thead>
+                <tbody id="events-tbody">
+                  <tr><td colspan="5" class="empty-cell">Select a session to view stored events.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Evidence Frames & Face Crops -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Evidence Frames &amp; Face Crops</h2>
+                <p class="card-sub">Captured asynchronously by BufferedFrameStore</p>
+              </div>
+            </div>
+            <div class="evidence-grid" id="evidence-gallery">
+              <div class="empty-cell">No evidence frames stored for this session (policy may be "never" or no incidents occurred).</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: REPORTS & ANALYTICS ==================== -->
+      <section class="view" id="view-reports">
+        <div class="card toolbar-card">
+          <div class="toolbar-left">
+            <div class="control-group">
+              <label for="sel-report-session">Session Report</label>
+              <select id="sel-report-session"></select>
+            </div>
+            <span class="auto-sync-tag" id="report-sync-tag">Auto-updates in live sessions</span>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn btn-secondary" id="btn-run-sample-eval">Run Detector Benchmark</button>
+            <button class="btn btn-secondary" id="btn-export-csv">Export CSV</button>
+            <button class="btn btn-primary" id="btn-export-json">Export JSON</button>
+          </div>
+        </div>
+
+        <!-- Top KPI Row -->
+        <div class="kpi-grid" id="report-kpis">
+          <div class="card kpi-card">
+            <span class="kpi-label">Total Monitored</span>
+            <span class="kpi-big mono" id="rep-total-s">—</span>
+            <span class="kpi-foot" id="rep-lifecycle">—</span>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label">Presence Ratio</span>
+            <span class="kpi-big mono" id="rep-presence">—</span>
+            <span class="kpi-foot" id="rep-presence-s">—</span>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label">Camera Availability</span>
+            <span class="kpi-big mono" id="rep-cam-avail">—</span>
+            <span class="kpi-foot" id="rep-cam-outage">—</span>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label">Detection Coverage</span>
+            <span class="kpi-big mono" id="rep-det-cov">—</span>
+            <span class="kpi-foot" id="rep-eff-mon">—</span>
+          </div>
+        </div>
+
+        <!-- Sufficiency + Uncertainty + Confidence -->
+        <div class="report-tri-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Data Sufficiency Audit</h2>
+              <span class="pill-state neutral" id="rep-suff-badge">—</span>
+            </div>
+            <div id="rep-suff-body" class="structured-list">
+              <div class="empty-cell">Select a session.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Uncertainty &amp; Misconduct Guard</h2>
+              <span class="pill-state neutral" id="rep-unc-badge">—</span>
+            </div>
+            <div id="rep-unc-body" class="structured-list">
+              <div class="empty-cell">Select a session.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Confidence Score Stats</h2>
+              <span class="mono badge-soft" id="rep-conf-count">0 samples</span>
+            </div>
+            <div class="kv-list" id="rep-conf-body">
+              <div class="kv-row"><span>Average</span><strong class="mono" id="rep-conf-avg">—</strong></div>
+              <div class="kv-row"><span>Median (p50)</span><strong class="mono" id="rep-conf-p50">—</strong></div>
+              <div class="kv-row"><span>95th Percentile (p95)</span><strong class="mono" id="rep-conf-p95">—</strong></div>
+              <div class="kv-row"><span>Maximum</span><strong class="mono" id="rep-conf-max">—</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Timing Breakdown & Event Counts -->
+        <div class="report-two-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Timing &amp; Absence Breakdown</h2>
+            </div>
+            <div class="kv-list" id="rep-timing-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Event &amp; Incident Counts</h2>
+            </div>
+            <div class="kv-list" id="rep-counts-list"></div>
+          </div>
+        </div>
+
+        <!-- Chronological Detection Intervals -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Aggregated Detection Intervals</h2>
+              <p class="card-sub">Contiguous state intervals with uncertainty &amp; misconduct signal flags</p>
+            </div>
+            <span class="mono badge-soft" id="rep-intervals-count">0 intervals</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>State</th>
+                  <th>Start (UTC)</th>
+                  <th>Duration</th>
+                  <th>Flags</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="rep-intervals-tbody">
+                <tr><td colspan="5" class="empty-cell">No intervals recorded.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Detector Benchmark on Sample Images -->
+        <div class="card hidden" id="sample-eval-card">
+          <div class="card-header">
+            <div>
+              <h2>Detector Benchmark (Sample Images)</h2>
+              <p class="card-sub">Side-by-side Haar vs YuNet bounding boxes, confidence scores, and latency</p>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btn-close-sample-eval">Close</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Image</th>
+                  <th>Resolution</th>
+                  <th>Detector Results (Faces, Latency, Boxes &amp; Confidence)</th>
+                </tr>
+              </thead>
+              <tbody id="sample-eval-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+      <!-- ==================== VIEW 4: TEAM 1 BACKEND ==================== -->
+      <section class="view" id="view-backend">
+        <div class="report-two-grid">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Team 1 Backend Connection</h2>
+                <p class="card-sub">Connect to <code>examguard-backend-auth</code> (JWT or Service Key)</p>
+              </div>
+              <span class="pill-state neutral" id="be-conn-badge">DISCONNECTED</span>
+            </div>
+
+            <div class="settings-grid">
+              <div class="field" style="grid-column: 1 / -1;">
+                <label for="inp-be-url">Backend Base URL</label>
+                <input type="text" id="inp-be-url" value="http://127.0.0.1:5000" />
+              </div>
+              <div class="field">
+                <label for="inp-be-email">Email (Login)</label>
+                <input type="text" id="inp-be-email" placeholder="reviewer@example.test" />
+              </div>
+              <div class="field">
+                <label for="inp-be-password">Password</label>
+                <input type="password" id="inp-be-password" placeholder="12+ characters" />
+              </div>
+            </div>
+
+            <div class="video-footer" style="margin-top: 12px;">
+              <button class="btn btn-primary btn-sm" id="btn-be-login">Login &amp; Connect</button>
+              <button class="btn btn-secondary btn-sm" id="btn-be-check">Check Status</button>
+            </div>
+
+            <hr style="border:0; border-top:1px solid var(--border); margin: 14px 0;" />
+
+            <div class="settings-grid">
+              <div class="field" style="grid-column: 1 / -1;">
+                <label for="inp-be-service-key">Or Service Key (X-Service-Key)</label>
+                <div class="input-with-btn">
+                  <input type="password" id="inp-be-service-key" placeholder="Paste service key..." />
+                  <button class="btn btn-secondary btn-sm" id="btn-be-save-key">Save Key</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="kv-list" style="margin-top: 12px;" id="be-status-kv">
+              <div class="kv-row"><span>Backend Health</span><strong class="mono" id="be-health">—</strong></div>
+              <div class="kv-row"><span>Authenticated User</span><strong class="mono" id="be-user">—</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Team 1 Sessions</h2>
+                <p class="card-sub">Select an <code>IN_PROGRESS</code> session to bind to CV monitoring</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btn-be-refresh-sessions">Refresh</button>
+            </div>
+
+            <div class="table-wrap tall-table" style="max-height: 360px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Session ID</th>
+                    <th>Exam ID</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="be-sessions-tbody">
+                  <tr><td colspan="4" class="empty-cell">Connect to Team 1 backend to list sessions.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js?v=4"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: examguard-cv-demo
+    runtime: docker
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: BACKEND_BASE_URL
+        sync: false
+      - key: BACKEND_ACCESS_TOKEN
+        sync: false
+      - key: BACKEND_SERVICE_KEY
+        sync: false

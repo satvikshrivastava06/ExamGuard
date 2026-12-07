@@ -1,7 +1,10 @@
-# Use opencv-python (GUI build). Do NOT install opencv-python-headless alongside it:
-# both ship the same cv2 module and the headless one breaks cv2.imshow.
+# Use opencv-python (GUI build) locally; Docker/cloud containers use system libs with it.
 opencv-python>=4.8,<5
 numpy>=1.24
 psutil>=5.9
 pytest>=8.0
 mysql-connector-python>=8.0
+fastapi>=0.110
+uvicorn[standard]>=0.27
+requests>=2.31
+pydantic>=2.6
