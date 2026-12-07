@@ -20,13 +20,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY exam_monitor/ ./exam_monitor/
 COPY ui/ ./ui/
-COPY models/ ./models/
 COPY sample_images/ ./sample_images/
-COPY sample_videos/ ./sample_videos/
-COPY logs/ ./logs/
 COPY ui_server.py preview.py accuracy_report.py ./
 
-RUN mkdir -p /app/logs /app/evidence /app/output/references
+RUN mkdir -p /app/logs /app/evidence /app/output/references /app/models /app/sample_videos
 
 EXPOSE 8000
 
