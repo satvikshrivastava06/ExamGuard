@@ -21,9 +21,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY exam_monitor/ ./exam_monitor/
 COPY ui/ ./ui/
 COPY sample_images/ ./sample_images/
-COPY ui_server.py preview.py accuracy_report.py ./
+COPY ui_server.py preview.py accuracy_report.py download_model.py ./
 
-RUN mkdir -p /app/logs /app/evidence /app/output/references /app/models /app/sample_videos
+RUN mkdir -p /app/logs /app/evidence /app/output/references /app/models /app/sample_videos \
+    && python download_model.py --detector
 
 EXPOSE 8000
 

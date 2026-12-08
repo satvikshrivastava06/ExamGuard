@@ -64,6 +64,10 @@
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", active ? "true" : "false");
     });
+    const cornerBackendBtn = $("btn-corner-backend");
+    if (cornerBackendBtn) {
+      cornerBackendBtn.classList.toggle("active", viewName === "backend");
+    }
     document.querySelectorAll(".view").forEach((sec) => {
       sec.classList.toggle("active", sec.id === `view-${viewName}`);
     });
@@ -86,6 +90,10 @@
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
+
+  if ($("btn-corner-backend")) {
+    $("btn-corner-backend").addEventListener("click", () => switchView("backend"));
+  }
 
   $("btn-goto-events").addEventListener("click", () => switchView("events"));
   $("btn-mini-events-all").addEventListener("click", () => switchView("events"));

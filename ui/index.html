@@ -38,10 +38,6 @@
         <button class="nav-tab" data-view="reports" id="tab-reports" role="tab" aria-selected="false">
           Reports &amp; Analytics
         </button>
-        <button class="nav-tab" data-view="backend" id="tab-backend" role="tab" aria-selected="false">
-          Team 1 Backend
-          <span class="badge-count" id="nav-backend-badge">Off</span>
-        </button>
       </nav>
 
       <div class="topbar-right">
@@ -624,6 +620,17 @@
       </section>
     </main>
   </div>
+
+  <button class="corner-backend-btn" id="btn-corner-backend" data-view="backend" title="Team 1 Backend" aria-label="Team 1 Backend">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
+      <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
+      <line x1="6" y1="6" x2="6.01" y2="6"/>
+      <line x1="6" y1="18" x2="6.01" y2="18"/>
+    </svg>
+    <span>Backend</span>
+    <span class="badge-count" id="nav-backend-badge">Off</span>
+  </button>
 
   <script src="/static/app.js?v=4"></script>
 </body>
