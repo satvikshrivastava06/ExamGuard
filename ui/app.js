@@ -619,6 +619,31 @@
     if (sid) loadEventsAndEvidence(sid);
   });
 
+  if ($("btn-delete-session-storage")) {
+    $("btn-delete-session-storage").addEventListener("click", async () => {
+      const sid = $("sel-events-session").value;
+      if (!sid) return;
+      if (!confirm(`Delete all stored evidence frames, logs, and face references for ${sid}?`)) return;
+      try {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/storage`, {
+          method: "DELETE",
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await refreshSessionSelectors();
+        const nextSid = $("sel-events-session").value;
+        if (nextSid) {
+          await loadEventsAndEvidence(nextSid);
+        } else {
+          $("events-tbody").innerHTML = '<tr><td colspan="5" class="empty-cell">No events recorded.</td></tr>';
+          $("evidence-gallery").innerHTML = '<div class="empty-cell">No evidence frames saved.</div>';
+        }
+        showAlert("Session Deleted", `Removed stored data for ${sid}.`, "success");
+      } catch (err) {
+        showAlert("Delete Failed", String(err), "danger");
+      }
+    });
+  }
+
   async function loadEventsAndEvidence(sid) {
     try {
       const [evRes, imgRes] = await Promise.all([

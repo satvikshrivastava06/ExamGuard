@@ -1031,6 +1031,35 @@ async def get_session_evidence(session_id: str) -> dict[str, Any]:
     }
 
 
+@app.delete("/api/sessions/{session_id}/storage")
+async def delete_session_storage(session_id: str) -> dict[str, Any]:
+    import shutil
+
+    safe_id = Path(session_id).name
+    removed: list[str] = []
+
+    ev_dir = EVIDENCE_DIR / safe_id
+    if ev_dir.exists() and ev_dir.is_dir():
+        shutil.rmtree(ev_dir, ignore_errors=True)
+        removed.append(str(ev_dir))
+
+    for log_file in (
+        LOGS_DIR / f"events_{safe_id}.jsonl",
+        LOGS_DIR / f"report_{safe_id}.json",
+    ):
+        if log_file.is_file():
+            log_file.unlink(missing_ok=True)
+            removed.append(str(log_file))
+
+    if REFERENCES_DIR.exists():
+        for ref_file in REFERENCES_DIR.glob(f"{safe_id}*"):
+            if ref_file.is_file():
+                ref_file.unlink(missing_ok=True)
+                removed.append(str(ref_file))
+
+    return {"session_id": safe_id, "removed": removed}
+
+
 @app.get("/api/sessions/{session_id}/report")
 async def get_session_report(session_id: str) -> dict[str, Any]:
     log_path = LOGS_DIR / f"events_{session_id}.jsonl"
