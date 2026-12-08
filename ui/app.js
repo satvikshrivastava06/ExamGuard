@@ -598,7 +598,7 @@
       .map((e) => `
         <div class="mini-event-row">
           <span class="pill-state ${stateTone(e.type)}">${escapeHtml(e.type)}</span>
-          <span class="mono">${escapeHtml((e.ts_utc || "").slice(11, 23))}</span>
+          <span class="mono">${escapeHtml(formatLocalTime(e.ts_utc))}</span>
         </div>
       `)
       .join("");
@@ -649,11 +649,31 @@
     }
   }
 
+  function formatLocalTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return String(ts).slice(11, 23);
+    return d.toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+  }
+
   function formatTimestamp(ts) {
     if (!ts) return "Not recorded";
     const d = new Date(ts);
     if (Number.isNaN(d.getTime())) return ts;
-    return d.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+    return d.toLocaleString(undefined, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
   }
 
   function formatEventDetails(ev) {
@@ -884,7 +904,7 @@
           return `
             <tr>
               <td><span class="pill-state ${stateTone(iv.state)}">${escapeHtml(iv.state)}</span></td>
-              <td class="mono">${escapeHtml(iv.start_utc || "—")}</td>
+              <td class="mono">${escapeHtml(iv.start_utc ? formatTimestamp(iv.start_utc) : "—")}</td>
               <td class="mono">${fmtNum(iv.duration_s, 2)} s</td>
               <td class="mono">${escapeHtml(flags)}</td>
               <td class="mono">${escapeHtml(det)}</td>
