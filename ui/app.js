@@ -624,6 +624,7 @@
       const sid = $("sel-events-session").value;
       if (!sid) return;
       if (!confirm(`Delete all stored evidence frames, logs, and face references for ${sid}?`)) return;
+      if (!confirm(`Are you sure? This permanently deletes all data for ${sid} and cannot be undone.`)) return;
       try {
         const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/storage`, {
           method: "DELETE",
@@ -1004,8 +1005,11 @@
       $("be-user").textContent = d.user
         ? `${d.user.email} (${(d.user.roles || []).join(", ")})`
         : (d.has_service_key ? "Service Key Active" : "Not authenticated");
-      if (d.configured) {
+      if (d.configured && d.has_token && !d.error) {
         loadBackendSessions();
+      } else if (d.configured && d.has_service_key && !d.has_token) {
+        $("be-sessions-tbody").innerHTML =
+          `<tr><td colspan="4" class="empty-cell">Service key active (event/analytics sync only). Login or paste a user JWT (admin/reviewer/candidate) to list sessions.</td></tr>`;
       }
     } catch (err) {
       $("be-health").textContent = String(err);
@@ -1062,23 +1066,49 @@
       showAlert("Team 1 Login Failed", d.detail || "Invalid credentials", "error");
     } else {
       $("inp-be-password").value = "";
+      const u = d.user || {};
+      showAlert(
+        "Team 1 Connected",
+        u.email ? `Logged in as ${u.email} (${(u.roles || []).join(", ")})` : "Logged in to Team 1 backend.",
+        "success"
+      );
     }
     refreshBackendStatus();
+  });
+
+  async function configureBackendAuth(payload) {
+    const res = await fetch("/api/backend/configure", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      showAlert("Team 1 Config Failed", d.detail || "Invalid config", "error");
+    } else if (d.error) {
+      showAlert("Team 1 Auth Failed", d.error, "error");
+    } else if (d.user) {
+      showAlert(
+        "Team 1 Connected",
+        `Authenticated as ${d.user.email} (${(d.user.roles || []).join(", ")})`,
+        "success"
+      );
+    } else if (d.has_service_key) {
+      showAlert("Service Key Saved", "X-Service-Key configured for event/analytics sync.", "success");
+    }
+    refreshBackendStatus();
+  }
+
+  $("btn-be-save-token").addEventListener("click", async () => {
+    const base_url = $("inp-be-url").value.trim();
+    const access_token = $("inp-be-access-token").value.trim();
+    await configureBackendAuth({ base_url, access_token });
   });
 
   $("btn-be-save-key").addEventListener("click", async () => {
     const base_url = $("inp-be-url").value.trim();
     const service_key = $("inp-be-service-key").value.trim();
-    const res = await fetch("/api/backend/configure", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ base_url, service_key }),
-    });
-    if (!res.ok) {
-      const d = await res.json();
-      showAlert("Team 1 Config Failed", d.detail || "Invalid config", "error");
-    }
-    refreshBackendStatus();
+    await configureBackendAuth({ base_url, service_key });
   });
 
   $("btn-be-check").addEventListener("click", refreshBackendStatus);

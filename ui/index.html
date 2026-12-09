@@ -303,7 +303,6 @@
             <div class="control-group">
               <label for="sel-events-session">Session</label>
               <select id="sel-events-session"></select>
-              <button class="btn btn-danger btn-sm" id="btn-delete-session-storage" title="Delete stored evidence, logs, and face references for this session">Delete Session Data</button>
             </div>
             <div class="control-group">
               <label for="sel-events-filter">Filter Event Type</label>
@@ -329,6 +328,7 @@
             </div>
           </div>
           <div class="toolbar-right">
+            <button class="btn btn-danger" id="btn-delete-session-storage" title="Delete stored evidence, logs, and face references for this session">Delete Session Data</button>
             <button class="btn btn-secondary" id="btn-refresh-events">Refresh</button>
           </div>
         </div>
@@ -578,9 +578,16 @@
 
             <div class="settings-grid">
               <div class="field" style="grid-column: 1 / -1;">
+                <label for="inp-be-access-token">Or Auth Token (JWT Bearer — admin / reviewer / candidate)</label>
+                <div class="input-with-btn">
+                  <input type="password" id="inp-be-access-token" placeholder="Paste JWT access token..." />
+                  <button class="btn btn-secondary btn-sm" id="btn-be-save-token">Connect Token</button>
+                </div>
+              </div>
+              <div class="field" style="grid-column: 1 / -1;">
                 <label for="inp-be-service-key">Or Service Key (X-Service-Key)</label>
                 <div class="input-with-btn">
-                  <input type="password" id="inp-be-service-key" placeholder="Paste service key..." />
+                  <input type="password" id="inp-be-service-key" placeholder="Paste service key (or JWT token)..." />
                   <button class="btn btn-secondary btn-sm" id="btn-be-save-key">Save Key</button>
                 </div>
               </div>

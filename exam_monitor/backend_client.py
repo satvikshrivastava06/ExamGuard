@@ -26,8 +26,11 @@ Key contract rules enforced here:
 """
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import os
+import re
 import threading
 import uuid
 from dataclasses import dataclass
@@ -135,6 +138,31 @@ class BackendSyncStats:
     last_error: Optional[str] = None
 
 
+_JWT_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
+
+
+def _strip_bearer_prefix(value: str) -> str:
+    """Strip an optional leading 'Bearer ' prefix from a token string."""
+    s = (value or "").strip()
+    if s.lower().startswith("bearer "):
+        return s[7:].strip()
+    return s
+
+
+def _looks_like_jwt(value: str) -> bool:
+    """Return True if value has a valid three-part JWT structure with a JSON header."""
+    s = _strip_bearer_prefix(value)
+    if not _JWT_SEGMENT_RE.match(s):
+        return False
+    header_b64 = s.split(".", 1)[0]
+    padded = header_b64 + "=" * (-len(header_b64) % 4)
+    try:
+        decoded = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+    except Exception:
+        return False
+    return isinstance(decoded, dict) and ("alg" in decoded or "typ" in decoded)
+
+
 class BackendAuthClient:
     """REST client for Team 1's examguard-backend-auth service."""
 
@@ -146,8 +174,13 @@ class BackendAuthClient:
         timeout_seconds: float = 5.0,
     ):
         self.base_url = validate_backend_url(base_url) if base_url else ""
-        self.access_token = (access_token or "").strip()
-        self.service_key = (service_key or "").strip()
+        token = _strip_bearer_prefix(access_token)
+        key = (service_key or "").strip()
+        if not token and key and (key.lower().startswith("bearer ") or _looks_like_jwt(key)):
+            token = _strip_bearer_prefix(key)
+            key = ""
+        self.access_token = token
+        self.service_key = key
         self.timeout_seconds = timeout_seconds
 
     @classmethod
@@ -163,16 +196,26 @@ class BackendAuthClient:
     def is_configured(self) -> bool:
         return bool(self.base_url and (self.access_token or self.service_key))
 
-    def _headers(self, *, require_auth: bool = True) -> dict[str, str]:
+    def _headers(self, *, require_auth: bool = True, prefer_service_key: bool = True) -> dict[str, str]:
         headers = {"Accept": "application/json"}
-        if self.service_key:
-            headers["X-Service-Key"] = self.service_key
-        elif self.access_token:
-            headers["Authorization"] = f"Bearer {self.access_token}"
-        elif require_auth:
-            raise IntegrationError(
-                "Set BACKEND_ACCESS_TOKEN or BACKEND_SERVICE_KEY before calling protected endpoints."
-            )
+        if prefer_service_key:
+            if self.service_key:
+                headers["X-Service-Key"] = self.service_key
+            elif self.access_token:
+                headers["Authorization"] = f"Bearer {self.access_token}"
+            elif require_auth:
+                raise IntegrationError(
+                    "Set BACKEND_ACCESS_TOKEN or BACKEND_SERVICE_KEY before calling protected endpoints."
+                )
+        else:
+            if self.access_token:
+                headers["Authorization"] = f"Bearer {self.access_token}"
+            elif self.service_key:
+                headers["X-Service-Key"] = self.service_key
+            elif require_auth:
+                raise IntegrationError(
+                    "Set BACKEND_ACCESS_TOKEN or BACKEND_SERVICE_KEY before calling protected endpoints."
+                )
         return headers
 
     def _request(
@@ -182,11 +225,12 @@ class BackendAuthClient:
         *,
         payload: Optional[dict[str, Any]] = None,
         require_auth: bool = True,
+        prefer_service_key: bool = True,
     ) -> dict[str, Any]:
         if not self.base_url:
             raise IntegrationError("Set BACKEND_BASE_URL before calling Team 1 API.")
         base = validate_backend_url(self.base_url)
-        headers = self._headers(require_auth=require_auth)
+        headers = self._headers(require_auth=require_auth, prefer_service_key=prefer_service_key)
         try:
             response = requests.request(
                 method,
@@ -239,7 +283,7 @@ class BackendAuthClient:
         return data
 
     def get_me(self) -> dict[str, Any]:
-        body = self._request("GET", "/api/v1/users/me")
+        body = self._request("GET", "/api/v1/users/me", prefer_service_key=False)
         return body.get("data", body)
 
     # ------------------------------------------------------------------ Sessions
@@ -247,13 +291,13 @@ class BackendAuthClient:
         qs = f"?limit={min(max(1, limit), 100)}"
         if status:
             qs += f"&status={quote(status.upper(), safe='')}"
-        body = self._request("GET", f"/api/v1/sessions{qs}")
+        body = self._request("GET", f"/api/v1/sessions{qs}", prefer_service_key=False)
         data = body.get("data", [])
         return data if isinstance(data, list) else []
 
     def get_session(self, session_id: str) -> dict[str, Any]:
         encoded = quote(session_id, safe="")
-        body = self._request("GET", f"/api/v1/sessions/{encoded}")
+        body = self._request("GET", f"/api/v1/sessions/{encoded}", prefer_service_key=False)
         data = body.get("data", body)
         if not isinstance(data, dict):
             raise IntegrationError("Team 1 API returned an invalid session resource.")
@@ -265,6 +309,7 @@ class BackendAuthClient:
             "POST",
             f"/api/v1/sessions/{encoded}/transition",
             payload={"status": status.upper()},
+            prefer_service_key=False,
         )
         return body.get("data", body)
 

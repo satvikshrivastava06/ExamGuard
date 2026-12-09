@@ -115,3 +115,84 @@ def test_event_bus_buffered_publisher_streams_to_team1():
     assert stats["failed"] == 0
     assert req.call_args.kwargs["headers"]["X-Service-Key"] == "svc-secret"
     assert req.call_args.kwargs["json"]["source"] == "cv"
+
+
+def _make_fake_jwt(sub: str = "u1") -> str:
+    import base64
+    import json
+
+    header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()).decode().rstrip("=")
+    payload = base64.urlsafe_b64encode(json.dumps({"sub": sub}).encode()).decode().rstrip("=")
+    return f"{header}.{payload}.signature"
+
+
+def test_jwt_pasted_into_service_key_is_promoted_to_access_token():
+    jwt_token = _make_fake_jwt("rev-1")
+    client = BackendAuthClient("http://127.0.0.1:5000", service_key=jwt_token)
+    assert client.access_token == jwt_token
+    assert client.service_key == ""
+
+    bearer_client = BackendAuthClient("http://127.0.0.1:5000", service_key=f"Bearer {jwt_token}")
+    assert bearer_client.access_token == jwt_token
+    assert bearer_client.service_key == ""
+
+    svc_client = BackendAuthClient("http://127.0.0.1:5000", service_key="svc-real-secret-key")
+    assert svc_client.service_key == "svc-real-secret-key"
+    assert svc_client.access_token == ""
+
+
+def test_user_endpoints_prefer_jwt_over_service_key_when_both_configured():
+    jwt_token = _make_fake_jwt("adm-1")
+    client = BackendAuthClient(
+        "http://127.0.0.1:5000",
+        access_token=jwt_token,
+        service_key="svc-secret",
+    )
+    with patch("exam_monitor.backend_client.requests.request") as req:
+        req.return_value = _mock_resp(200, {"data": {"id": "adm-1", "roles": ["admin"]}})
+        me = client.get_me()
+        assert me["roles"] == ["admin"]
+        headers = req.call_args.kwargs["headers"]
+        assert headers["Authorization"] == f"Bearer {jwt_token}"
+        assert "X-Service-Key" not in headers
+
+    with patch("exam_monitor.backend_client.requests.request") as req:
+        req.return_value = _mock_resp(200, {"data": []})
+        client.list_sessions()
+        headers = req.call_args.kwargs["headers"]
+        assert headers["Authorization"] == f"Bearer {jwt_token}"
+        assert "X-Service-Key" not in headers
+
+
+@pytest.mark.parametrize("role", ["admin", "reviewer", "candidate"])
+def test_ui_backend_configure_accepts_jwt_in_service_key_for_all_roles(role: str):
+    import asyncio
+    import ui_server
+
+    jwt_token = _make_fake_jwt(f"{role}-1")
+    original_client = ui_server.runtime.backend_client
+    try:
+        with patch("exam_monitor.backend_client.requests.request") as req:
+            req.side_effect = [
+                _mock_resp(200, {"status": "ok"}),
+                _mock_resp(200, {"data": {"id": f"{role}-1", "email": f"{role}@example.test", "roles": [role]}}),
+                _mock_resp(200, {"data": [{"id": "sess-1", "exam_id": "exam-1", "status": "IN_PROGRESS"}]}),
+            ]
+            body = asyncio.run(
+                ui_server.backend_configure(
+                    ui_server.BackendConfigRequest(
+                        base_url="http://127.0.0.1:5000",
+                        service_key=jwt_token,
+                    )
+                )
+            )
+            assert body["configured"] is True
+            assert body["has_token"] is True
+            assert body["has_service_key"] is False
+            assert body["error"] is None
+            assert body["user"]["roles"] == [role]
+
+            sess_body = asyncio.run(ui_server.backend_list_sessions())
+            assert sess_body["sessions"][0]["id"] == "sess-1"
+    finally:
+        ui_server.runtime.backend_client = original_client

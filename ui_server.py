@@ -1175,11 +1175,18 @@ async def backend_status() -> dict[str, Any]:
 
 @app.post("/api/backend/configure")
 async def backend_configure(req: BackendConfigRequest) -> dict[str, Any]:
+    existing = runtime.backend_client
+    same_base = bool(
+        existing.base_url
+        and req.base_url.strip().rstrip("/") == existing.base_url.strip().rstrip("/")
+    )
+    access_token = req.access_token if req.access_token.strip() else (existing.access_token if same_base else "")
+    service_key = req.service_key if req.service_key.strip() else (existing.service_key if same_base else "")
     try:
         client = BackendAuthClient(
             base_url=req.base_url,
-            access_token=req.access_token,
-            service_key=req.service_key,
+            access_token=access_token,
+            service_key=service_key,
         )
     except IntegrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -1189,9 +1196,16 @@ async def backend_configure(req: BackendConfigRequest) -> dict[str, Any]:
 
 @app.post("/api/backend/login")
 async def backend_login(req: BackendLoginRequest) -> dict[str, Any]:
+    existing = runtime.backend_client
+    target_base = (req.base_url or existing.base_url or "").strip().rstrip("/")
+    same_base = bool(existing.base_url and target_base == existing.base_url.strip().rstrip("/"))
+    preserved_key = existing.service_key if same_base else ""
     if req.base_url:
         try:
-            runtime.backend_client = BackendAuthClient(base_url=req.base_url)
+            runtime.backend_client = BackendAuthClient(
+                base_url=req.base_url,
+                service_key=preserved_key,
+            )
         except IntegrationError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
     try:
