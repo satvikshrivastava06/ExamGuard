@@ -12,6 +12,8 @@
     currentEventsSession: null,
     currentReportSession: null,
     allEventsCache: [],
+    evidenceItems: [],
+    selectedEvidence: new Set(),
   };
 
   // DOM helpers
@@ -645,6 +647,72 @@
     });
   }
 
+  // Open evidence folder in OS file explorer
+  if ($("btn-open-evidence-folder")) {
+    $("btn-open-evidence-folder").addEventListener("click", async () => {
+      const sid = $("sel-events-session").value;
+      if (!sid) {
+        showAlert("No Session", "Select a session first.", "warning");
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/sessions/${encodeURIComponent(sid)}/storage/open-folder`,
+          { method: "POST" }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        showAlert("Folder Opened", `Opened: ${data.path}`, "success");
+      } catch (err) {
+        showAlert("Open Folder Failed", String(err), "danger");
+      }
+    });
+  }
+
+  // Select All evidence
+  if ($("btn-select-all-evidence")) {
+    $("btn-select-all-evidence").addEventListener("click", () => {
+      (state.evidenceItems || []).forEach((it) => state.selectedEvidence.add(it.filename));
+      _updateSelectionUI();
+    });
+  }
+
+  // Deselect All evidence
+  if ($("btn-select-none-evidence")) {
+    $("btn-select-none-evidence").addEventListener("click", () => {
+      state.selectedEvidence.clear();
+      _updateSelectionUI();
+    });
+  }
+
+  // Delete Selected evidence frames
+  if ($("btn-delete-selected-evidence")) {
+    $("btn-delete-selected-evidence").addEventListener("click", async () => {
+      const sid = $("sel-events-session").value;
+      if (!sid || state.selectedEvidence.size === 0) return;
+      const count = state.selectedEvidence.size;
+      if (!confirm(`Delete ${count} selected evidence frame${count !== 1 ? "s" : ""} for session ${sid}? This cannot be undone.`)) return;
+      try {
+        const res = await fetch(
+          `/api/sessions/${encodeURIComponent(sid)}/evidence`,
+          {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filenames: [...state.selectedEvidence] }),
+          }
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const removedCount = (data.removed || []).length;
+        showAlert("Evidence Deleted", `Removed ${removedCount} file${removedCount !== 1 ? "s" : ""}.`, "success");
+        // Reload the gallery for this session
+        await loadEventsAndEvidence(sid);
+      } catch (err) {
+        showAlert("Delete Failed", String(err), "danger");
+      }
+    });
+  }
+
   async function loadEventsAndEvidence(sid) {
     try {
       const [evRes, imgRes] = await Promise.all([
@@ -791,15 +859,41 @@
       .join("");
   }
 
+  // ---------------------------------------------------------------------------
+  // Evidence selection state
+  // ---------------------------------------------------------------------------
+
+  function _updateSelectionUI() {
+    const count = state.selectedEvidence.size;
+    $("evidence-select-count").textContent = `${count} selected`;
+    const delBtn = $("btn-delete-selected-evidence");
+    if (delBtn) delBtn.disabled = count === 0;
+
+    // Sync checkbox + card outline states
+    document.querySelectorAll(".evidence-card[data-filename]").forEach((card) => {
+      const fname = card.dataset.filename;
+      const cb = card.querySelector(".ev-select-checkbox");
+      const selected = state.selectedEvidence.has(fname);
+      card.classList.toggle("selected", selected);
+      if (cb) cb.checked = selected;
+    });
+  }
+
   function renderEvidenceGallery(items) {
+    state.evidenceItems = items;
+    state.selectedEvidence.clear();
     const gal = $("evidence-gallery");
+
     if (!items.length) {
       gal.innerHTML = `<div class="empty-cell">No evidence frames stored for this session.</div>`;
+      _updateSelectionUI();
       return;
     }
+
     gal.innerHTML = items
       .map((it) => `
-        <div class="evidence-card">
+        <div class="evidence-card" data-filename="${escapeHtml(it.filename)}">
+          <input type="checkbox" class="ev-select-checkbox" title="Select this frame" />
           <a href="${it.url}" target="_blank" rel="noopener">
             <img src="${it.url}" alt="${escapeHtml(it.filename)}" loading="lazy" />
           </a>
@@ -810,6 +904,37 @@
         </div>
       `)
       .join("");
+
+    // Wire up per-card checkbox clicks
+    gal.querySelectorAll(".evidence-card[data-filename]").forEach((card) => {
+      const cb = card.querySelector(".ev-select-checkbox");
+      const fname = card.dataset.filename;
+
+      cb.addEventListener("click", (e) => {
+        e.stopPropagation(); // prevent the anchor link from firing
+        if (cb.checked) {
+          state.selectedEvidence.add(fname);
+        } else {
+          state.selectedEvidence.delete(fname);
+        }
+        card.classList.toggle("selected", cb.checked);
+        _updateSelectionUI();
+      });
+
+      // Clicking anywhere on the card (but not the link/crop link) also toggles selection
+      card.addEventListener("click", (e) => {
+        if (e.target.tagName === "A" || e.target.tagName === "INPUT") return;
+        const nowSelected = !state.selectedEvidence.has(fname);
+        if (nowSelected) {
+          state.selectedEvidence.add(fname);
+        } else {
+          state.selectedEvidence.delete(fname);
+        }
+        _updateSelectionUI();
+      });
+    });
+
+    _updateSelectionUI();
   }
 
   // ---------------------------------------------------------------------------

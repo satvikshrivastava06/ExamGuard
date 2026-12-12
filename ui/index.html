@@ -328,6 +328,7 @@
             </div>
           </div>
           <div class="toolbar-right">
+            <button class="btn btn-secondary" id="btn-open-evidence-folder" title="Open the evidence frames directory in your file explorer">📂 Open Folder</button>
             <button class="btn btn-danger" id="btn-delete-session-storage" title="Delete stored evidence, logs, and face references for this session">Delete Session Data</button>
             <button class="btn btn-secondary" id="btn-refresh-events">Refresh</button>
           </div>
@@ -383,13 +384,21 @@
             </div>
           </div>
 
-          <!-- Evidence Frames & Face Crops -->
           <div class="card">
             <div class="card-header">
               <div>
                 <h2>Evidence Frames &amp; Face Crops</h2>
                 <p class="card-sub">Captured asynchronously by BufferedFrameStore</p>
               </div>
+            </div>
+            <!-- Evidence Selection Toolbar -->
+            <div class="evidence-select-toolbar" id="evidence-select-toolbar">
+              <div class="evidence-select-actions">
+                <button class="btn btn-ghost btn-sm" id="btn-select-all-evidence">Select All</button>
+                <button class="btn btn-ghost btn-sm" id="btn-select-none-evidence">Deselect All</button>
+                <span class="evidence-select-count mono" id="evidence-select-count">0 selected</span>
+              </div>
+              <button class="btn btn-danger btn-sm" id="btn-delete-selected-evidence" disabled title="Delete selected evidence frames">Delete Selected</button>
             </div>
             <div class="evidence-grid" id="evidence-gallery">
               <div class="empty-cell">No evidence frames stored for this session (policy may be "never" or no incidents occurred).</div>

@@ -1051,13 +1051,86 @@ async def delete_session_storage(session_id: str) -> dict[str, Any]:
             log_file.unlink(missing_ok=True)
             removed.append(str(log_file))
 
-    if REFERENCES_DIR.exists():
-        for ref_file in REFERENCES_DIR.glob(f"{safe_id}*"):
+    if REFS_DIR.exists():
+        for ref_file in REFS_DIR.glob(f"{safe_id}*"):
             if ref_file.is_file():
                 ref_file.unlink(missing_ok=True)
                 removed.append(str(ref_file))
 
     return {"session_id": safe_id, "removed": removed}
+
+
+class DeleteEvidenceRequest(BaseModel):
+    filenames: list[str] = Field(default_factory=list, description="Filenames (not paths) to delete from the session's evidence directory")
+
+
+@app.delete("/api/sessions/{session_id}/evidence")
+async def delete_session_evidence_files(session_id: str, body: DeleteEvidenceRequest) -> dict[str, Any]:
+    """Delete specific evidence files (and their associated crop files) from a session's evidence directory."""
+    safe_id = Path(session_id).name
+    ev_dir = EVIDENCE_DIR / safe_id
+    removed: list[str] = []
+    not_found: list[str] = []
+
+    for filename in body.filenames:
+        # Reject any path traversal attempt — accept filenames only, not paths
+        safe_name = Path(filename).name
+        if safe_name != filename:
+            continue
+        file_path = ev_dir / safe_name
+        if file_path.is_file():
+            file_path.unlink(missing_ok=True)
+            removed.append(safe_name)
+        else:
+            not_found.append(safe_name)
+
+        # Also remove the matching crop file if it exists
+        stem = Path(safe_name).stem
+        # Handle filename pattern: frame_XXXXXX_eventtype.jpg → crop_XXXXXX_eventtype.jpg
+        # and crop_XXXXXX_eventtype.jpg itself
+        if safe_name.startswith("frame_"):
+            crop_name = "crop_" + safe_name[len("frame_"):]
+        elif safe_name.startswith("crop_"):
+            crop_name = None
+        else:
+            crop_name = stem + "_crop.jpg"
+        if crop_name:
+            crop_path = ev_dir / crop_name
+            if crop_path.is_file():
+                crop_path.unlink(missing_ok=True)
+                removed.append(crop_name)
+
+    return {"session_id": safe_id, "removed": removed, "not_found": not_found}
+
+
+@app.post("/api/sessions/{session_id}/storage/open-folder")
+async def open_evidence_folder(session_id: str) -> dict[str, Any]:
+    """Open the evidence directory for a session in the host OS file explorer.
+    Only works when the server is running locally (not in a container)."""
+    import platform
+    import subprocess
+
+    safe_id = Path(session_id).name
+
+    if safe_id == "ALL":
+        target_dir = EVIDENCE_DIR
+    else:
+        target_dir = EVIDENCE_DIR / safe_id
+
+    # Ensure the directory exists before trying to open it
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    system = platform.system()
+    try:
+        if system == "Windows":
+            subprocess.Popen(["explorer", str(target_dir)])
+        elif system == "Darwin":
+            subprocess.Popen(["open", str(target_dir)])
+        else:
+            subprocess.Popen(["xdg-open", str(target_dir)])
+        return {"opened": True, "path": str(target_dir), "platform": system}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not open folder: {exc}")
 
 
 @app.get("/api/sessions/{session_id}/report")

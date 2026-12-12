@@ -693,6 +693,53 @@ input:focus, select:focus {
   font-weight: 500;
 }
 
+/* Evidence selection toolbar */
+.evidence-select-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+  min-height: 40px;
+}
+.evidence-select-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.evidence-select-count {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  margin-left: 4px;
+}
+
+/* Evidence card checkbox overlay */
+.evidence-card {
+  position: relative;
+  cursor: pointer;
+  transition: outline 0.1s;
+}
+.evidence-card.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.evidence-card .ev-select-checkbox {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  z-index: 2;
+  opacity: 0.85;
+}
+.evidence-card:hover .ev-select-checkbox,
+.evidence-card.selected .ev-select-checkbox {
+  opacity: 1;
+}
+
 /* Reports */
 .auto-sync-tag {
   font-size: 12px;

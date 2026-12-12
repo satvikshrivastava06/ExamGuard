@@ -48,8 +48,9 @@ docker compose up --build -d
 1. **Session Validation**: `GET /api/v1/users/me` and `GET /api/v1/sessions/{session_id}` verify role, ownership (`candidate_id`, `exam_id`), and `status == "IN_PROGRESS"`.
 2. **Event Ingestion**: `POST /api/v1/sessions/{session_id}/events` with:
    - `source: "cv"`
-   - `schema_version: "1.0"`
+   - `schema_version: "1"` (string `"1"`, not `"1.0"`)
    - Stable UUID `event_id`
    - Timezone-aware UTC `timestamp`
+   - `event_type`: contract name (e.g. `FACE_DETECTION_UNCERTAIN` for uncertain frames — internally `DETECTION_UNAVAILABLE`, remapped automatically)
    - `payload: { "severity": "...", "description": "...", "metadata": { ... } }`
-3. **Analytics Sync**: `POST /api/v1/sessions/{session_id}/analytics` with `result_type: "cv_accuracy_report"`, `version: "1.0"`, and `AccuracyReport.to_dict()`.
+3. **Analytics Sync**: `POST /api/v1/sessions/{session_id}/analytics` with `result_type: "cv_accuracy_report"`, `version: "1"`, and `AccuracyReport.to_dict()`.

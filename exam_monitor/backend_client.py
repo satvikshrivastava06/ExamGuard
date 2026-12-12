@@ -15,7 +15,7 @@ Key contract rules enforced here:
          "source": "cv",
          "event_type": "<EVENT_TYPE>",
          "timestamp": "<UTC ISO-8601>",
-         "schema_version": "1.0",
+         "schema_version": "1",
          "payload": {
            "severity": "low|medium|high",
            "description": "...",
@@ -66,6 +66,14 @@ _EVENT_META: dict[str, tuple[str, str]] = {
     EventType.SESSION_STARTED.value: ("low", "CV monitoring session started"),
     EventType.SESSION_ENDED.value: ("low", "CV monitoring session ended"),
     EventType.REFERENCE_ENROLLED.value: ("low", "Candidate reference face enrolled"),
+    # Alias: Team 1 contract names this event type FACE_DETECTION_UNCERTAIN for CV source
+    "FACE_DETECTION_UNCERTAIN": ("medium", "Face detection result was uncertain or unavailable"),
+}
+
+# Team 1 backend uses FACE_DETECTION_UNCERTAIN; internally the CV system calls it DETECTION_UNAVAILABLE.
+# Map internal → contract name when publishing to the backend API.
+_CV_EVENT_TYPE_REMAP: dict[str, str] = {
+    EventType.DETECTION_UNAVAILABLE.value: "FACE_DETECTION_UNCERTAIN",
 }
 
 
@@ -92,7 +100,13 @@ def validate_backend_url(base_url: str) -> str:
 def to_team1_event_envelope(event: Event, event_id: Optional[str] = None) -> dict[str, Any]:
     """Convert an internal Event into Team 1's POST /api/v1/sessions/{id}/events body."""
     etype = event.type.value if hasattr(event.type, "value") else str(event.type)
-    severity, description = _EVENT_META.get(etype, ("medium", f"CV monitoring event: {etype}"))
+
+    # Remap internal event type names to the Team 1 contract names where they differ.
+    # The backend contract names the CV uncertainty event FACE_DETECTION_UNCERTAIN;
+    # internally the CV pipeline uses DETECTION_UNAVAILABLE.
+    contract_etype = _CV_EVENT_TYPE_REMAP.get(etype, etype)
+
+    severity, description = _EVENT_META.get(etype, _EVENT_META.get(contract_etype, ("medium", f"CV monitoring event: {etype}")))
 
     ts = event.ts_utc
     if not ts or ("+" not in ts and not ts.endswith("Z")):
@@ -101,6 +115,8 @@ def to_team1_event_envelope(event: Event, event_id: Optional[str] = None) -> dic
     metadata: dict[str, Any] = {
         "observed_at": ts,
         "ts_mono": event.ts_mono,
+        # Preserve the original internal event type name in the payload for full traceability
+        "internal_event_type": etype,
     }
     if event.frame_id is not None:
         metadata["frame_id"] = event.frame_id
@@ -119,9 +135,9 @@ def to_team1_event_envelope(event: Event, event_id: Optional[str] = None) -> dic
     return {
         "event_id": eid,
         "source": "cv",
-        "event_type": etype,
+        "event_type": contract_etype,
         "timestamp": ts,
-        "schema_version": "1.0",
+        "schema_version": "1",
         "payload": {
             "severity": severity,
             "description": description,
@@ -363,7 +379,7 @@ class BackendAuthClient:
         payload = {
             "result_id": result_id,
             "result_type": "cv_accuracy_report",
-            "version": "1.0",
+            "version": "1",
             "result": report_dict,
         }
         return self._request("POST", f"/api/v1/sessions/{encoded}/analytics", payload=payload)
